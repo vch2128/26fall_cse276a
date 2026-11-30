@@ -1,0 +1,35 @@
+# HW5 map. World frame: origin = bottom-left corner of the arena, x to the right, y up, meters.
+# TODO: measure the arena and the tags, then replace the numbers marked TODO.
+
+tag_size: 0.165              # side of the black square of the printed tag (m)
+
+world:
+  width: 3.0                 # 10 ft
+  height: 3.0
+
+robot:
+  radius: 0.12               # half the robot's width: one lane cleans a strip 2 * radius wide
+  margin: 0.04               # tracking error allowed: lanes stay radius + margin from the walls
+                             #   and overlap by 2 * margin
+
+start: {x: 0.16, y: 0.16, theta_deg: 0}   # robot centre at the start of the first lane, facing +x
+
+# tag<ID>: centre of the tag on the wall; yaw_deg = direction the tag faces (into the arena).
+# Tags that are not in this list are ignored by the localizer.
+landmarks:
+  # bottom wall (y = 0): LM2 LM1 LM2
+  tag8:  {x: 0.50, y: 0.00, yaw_deg: 90}     # TODO
+  tag10: {x: 1.50, y: 0.00, yaw_deg: 90}     # TODO id + position
+  tag9:  {x: 2.50, y: 0.00, yaw_deg: 90}     # TODO
+  # right wall (x = 3): LM1 LM2 LM1
+  tag0:  {x: 3.00, y: 0.50, yaw_deg: 180}    # TODO
+  tag11: {x: 3.00, y: 1.50, yaw_deg: 180}    # TODO id + position
+  tag2:  {x: 3.00, y: 2.50, yaw_deg: 180}    # TODO
+  # top wall (y = 3): LM1 LM2 LM1
+  tag3:  {x: 2.50, y: 3.00, yaw_deg: -90}    # TODO
+  tag12: {x: 1.50, y: 3.00, yaw_deg: -90}    # TODO id + position
+  tag4:  {x: 0.50, y: 3.00, yaw_deg: -90}    # TODO
+  # left wall (x = 0): LM1 LM2 LM1
+  tag5:  {x: 0.00, y: 2.50, yaw_deg: 0}      # TODO
+  tag13: {x: 0.00, y: 1.50, yaw_deg: 0}      # TODO id + position
+  tag7:  {x: 0.00, y: 0.50, yaw_deg: 0}      # TODO

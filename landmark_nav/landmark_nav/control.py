@@ -1,37 +1,20 @@
 #!/usr/bin/env python3
-"""HW4 controller: plans the path (planner.py) and drives it the motion.py way, without stopping.
+"""HW5 controller ("roomba"): covers the arena with back-and-forth lanes (planner.py).
 
-Same split as HW3:
     detector_node   camera -> landmark_obs                              (AprilTags)
     localizer_node  motor_commands + landmark_obs -> robot_pose (EKF in the known map)
-    hw4_control     robot_pose -> motor_commands                        (this file)
+    control         robot_pose -> motor_commands                        (this file)
 
-Paths (planner.py):
-    safe   maximum safety: Voronoi diagram + Dijkstra (plan_voronoi)
-    rrt    minimum distance: RRT* (plan_rrtstar)
+Behaviours, subsumption style (a higher one overrides the ones below it):
+    1. stay inside   virtual walls: if the estimated robot body reaches a wall while driving out,
+                     stop and turn back toward the lane (the robot cannot sense real walls)
+    2. relocalize    after every turn, stand still until a tag is fused ('verify'), then re-aim
+    3. cover         drive the lanes: straight legs at DRIVE_CMD, timed turns in place at the ends,
+                     a short re-aim turn if the heading drifts too far
 
-Driving uses only the commands calibrated in robot_control/motion.py:
-    - a leg is driven straight at DRIVE_CMD and NOT cut into 10 cm steps: the command keeps going
-      while robot_pose is watched, until the waypoint is reached or passed;
-    - a corner is a timed turn in place (motion.table_time on CCW_TABLE / CW_TABLE, with the same
-      ramp as motion.py), and the next leg starts right after it;
-    - if the heading drifts more than realign_tol while driving, a short timed turn re-aims it;
-    - after every aim / realign turn the robot stands still ('verify') until the localizer has fused
-      a still tag view (landmark_updates goes up) or verify_max passes; the heading is then checked
-      again with the corrected estimate, so a turn that the tables got wrong is fixed before driving.
-The localizer does the odometry from these commands with the same tables, and corrects it with
-tags while the robot moves.
-
-Run (motor_control, camera, then hw4_launch.py for the detector + localizer):
-    ros2 run landmark_nav hw4_control --ros-args -p mode:=safe
-    ros2 run landmark_nav hw4_control --ros-args -p mode:=rrt
-Writes <log_dir>/hw4_<mode>_<time>.csv and ..._path.csv  ->  python3 plot_hw4_run.py <csv>
-
-Console output (same layout as closed_loop_control in HW3):
-    --> waypoint k/N (x, y)            a new leg
-      aim / realign turn, verify       indented: what the robot does on that leg
-      driving: est=... to go           every print_dist m while driving
-    == goal reached ...                final estimate, sigma and run statistics
+Run (motor_control, camera, then hw5_launch.py for the detector + localizer):
+    ros2 run landmark_nav control
+Writes <log_dir>/hw5_<time>.csv and ..._path.csv  ->  python3 plot_run.py <csv>
 """
 import csv
 import math
@@ -42,7 +25,7 @@ import numpy as np
 
 try:
     from landmark_nav import planner
-except ImportError:                                   # sim_hw4.py from this folder
+except ImportError:                                   # sim.py / laptop, from this folder
     import planner
 
 DEFAULTS = {
@@ -52,7 +35,8 @@ DEFAULTS = {
                                   #   are poorly modelled by the turn tables: they are extrapolated)
     'max_turns_in_row': 3,        # after this many turns without driving `turn_reset_dist` in between,
     'turn_reset_dist': 0.10,      #   drive anyway (stops back-and-forth turning if the turn tables are off)
-    'realign_tol_deg': 15.0,      # while driving: re-aim if the error grows past this ...
+    'lookahead': 0.5,             # m: steer to the lane point this far ahead (keeps the robot on its lane)
+    'realign_tol_deg': 10.0,      # while driving: re-aim if the error grows past this ...
     'realign_min_dist': 0.25,     # m ... and the waypoint is still this far
     'near': 0.06,                 # m waypoint reached (also when it is passed)
     'verify_max': 2.0,            # s after a turn: wait at most this long for a tag (then drive on)
@@ -77,8 +61,10 @@ def wrap(a):
 class PivotController:
     """No ROS: tick(t, pose, sigma) -> (L, R). `mo` is robot_control.motion (calibration + helpers)."""
 
-    def __init__(self, path, cfg, mo, say=None):
+    def __init__(self, path, cfg, mo, world, say=None):
         self.path = np.array(path, dtype=float)
+        self.world = world
+        self.n_boundary = 0                                # stay-inside interventions
         self.c = cfg
         self.mo = mo
         self.i = 1                                         # waypoint we are driving to
@@ -108,7 +94,7 @@ class PivotController:
         return 1.0 if r <= 0 else min(1.0, (t - self.t_motion + 1.0 / self.c['rate']) / r)
 
     def _advance(self, p):
-        """Skip waypoints that are reached or passed. False when the goal is done."""
+        """Skip waypoints that are reached or passed. False when the last one is done."""
         while self.i < len(self.path):
             wp, prev = self.path[self.i], self.path[self.i - 1]
             d = float(np.linalg.norm(wp - p))
@@ -120,9 +106,20 @@ class PivotController:
                 return True
         return False
 
+    def _target(self, p):
+        """Point to steer to: `lookahead` m ahead on the current leg (never past its end), so a robot
+        that drifted off the lane is pulled back onto the lane, not just pointed at its end."""
+        a, b = self.path[self.i - 1], self.path[self.i]
+        n = float(np.linalg.norm(b - a))
+        if n < 1e-6:
+            return b
+        u = (b - a) / n
+        s = float(np.dot(p - a, u)) + self.c['lookahead']
+        return b if s >= n else a + u * s
+
     def _heading_err(self, pose):
-        wp = self.path[self.i]
-        return wrap(math.atan2(wp[1] - pose[1], wp[0] - pose[0]) - pose[2])
+        q = self._target(np.asarray(pose[:2]))
+        return wrap(math.atan2(q[1] - pose[1], q[0] - pose[0]) - pose[2])
 
     def _start_spin(self, t, err):
         """Timed turn in place by err, then 'verify'. False if below MIN_TURN_DEG or too many turns."""
@@ -161,6 +158,13 @@ class PivotController:
             self.since_print = 0.0
             self.t_motion = t
         self._set('drive', t)
+
+    def _leaving(self, pose):
+        """Virtual walls: the robot body (radius) touches a wall and the robot is heading out."""
+        x, y, th = pose[:3]
+        r, W, H = self.world.radius, self.world.W, self.world.H
+        c, s = math.cos(th), math.sin(th)
+        return (x < r and c < 0) or (x > W - r and c > 0) or (y < r and s < 0) or (y > H - r and s > 0)
 
     def _drove(self, step):
         self.since_turn += step
@@ -209,8 +213,14 @@ class PivotController:
             i_before = self.i
             if not self._advance(p):
                 self._set('done', t)
-            elif self.i != i_before:                       # corner: turn if needed, else drive on
+            elif self.i != i_before:                       # lane end: turn if needed, else drive on
                 self._start_leg(t, pose)
+            elif self._leaving(pose):                      # behaviour 1 (stay inside) overrides cover
+                self.turns_in_row = 0
+                self.n_boundary += 1
+                err = self._heading_err(pose)
+                if self._start_spin(t, err):
+                    self.say(f'  boundary: {fmt_pose(pose)} at a virtual wall -> turn {math.degrees(err):+.1f}deg')
             else:
                 err = self._heading_err(pose)
                 d = float(np.linalg.norm(self.path[self.i] - p))
@@ -232,17 +242,13 @@ class PivotController:
         return self.state == 'done'
 
 
-def load_map(map_file, mode):
-    """World, planned path (list of (x, y)) and the path metrics."""
+def load_map(map_file):
+    """World and the coverage path (list of (x, y))."""
     import yaml
     with open(map_file) as f:
         world = planner.World(yaml.safe_load(f))
-    if mode == 'rrt':
-        res = planner.plan_rrtstar(world, iters=3000, step=0.25, seed=0)
-    else:
-        res = planner.plan_voronoi(world)
-    path = [tuple(map(float, q)) for q in res['path']]
-    return world, path, planner.metrics(world, res['path'])
+    path = [tuple(map(float, q)) for q in planner.plan_coverage(world)]
+    return world, path
 
 
 # ===================================================================== ROS node
@@ -254,11 +260,8 @@ def main():
     import robot_control.motion as mo
 
     rclpy.init()
-    node = rclpy.create_node('hw4_control')
+    node = rclpy.create_node('control')
     p = node.declare_parameter
-    mode = p('mode', 'safe').value
-    if mode not in ('safe', 'rrt'):
-        raise ValueError("mode must be 'safe' or 'rrt'")
     map_file = os.path.expanduser(p('map_file', planner.default_map()).value)
     log_dir = os.path.expanduser(p('log_dir', '~/ros2_ws/src/26fall_cse276a/traj_log').value)
     cfg = {k: p(k, v).value for k, v in DEFAULTS.items()}
@@ -267,11 +270,9 @@ def main():
     def say(msg):
         print(msg, flush=True)                             # flush: ros2 run buffers stdout otherwise
 
-    world, path, met = load_map(map_file, mode)
-    ctl = PivotController(path, cfg, mo, say=say)
-    say(f'{mode} path from {map_file}: {met["length"]:.2f} m, {met["waypoints"]} legs, '
-        f'obstacle clearance {met["obstacle"]:.2f} m')
-    say('  ' + ' -> '.join(f'({x:.2f}, {y:.2f})' for x, y in path))
+    world, path = load_map(map_file)
+    ctl = PivotController(path, cfg, mo, world, say=say)
+    say(f'coverage path from {map_file}: {(len(path) - 1) // 2} lanes, {planner.length(path):.1f} m')
 
     pub = node.create_publisher(Float32MultiArray, 'motor_commands', 10)
     state = {'pose': None, 'sigma': None, 'updates': None}
@@ -294,7 +295,7 @@ def main():
         pub.publish(msg)
 
     os.makedirs(log_dir, exist_ok=True)
-    name = os.path.join(log_dir, f'hw4_{mode}_{time.strftime("%m%d_%H%M%S")}.csv')
+    name = os.path.join(log_dir, f'hw5_{time.strftime("%m%d_%H%M%S")}.csv')
     with open(name.replace('.csv', '_path.csv'), 'w', newline='') as f:
         w = csv.writer(f)
         w.writerow(['x', 'y'])
@@ -303,7 +304,7 @@ def main():
     out = csv.writer(log_f)
     out.writerow(['t', 'x', 'y', 'theta', 'sx', 'sy', 'stheta', 'L', 'R', 'state'])
 
-    # the start pose in map_hw4.yaml must be the localizer's start pose (same map_file)
+    # the start pose in map_hw5.yaml must be the localizer's start pose (same map_file)
     while rclpy.ok() and (state['pose'] is None or state['updates'] is None):
         log.info('waiting for robot_pose and landmark_updates (is the localizer running with map_file?)',
                  throttle_duration_sec=2.0)
@@ -314,6 +315,7 @@ def main():
                  'is the localizer running with -p map_file:=... ?')
     say(f'start: {fmt_pose(state["pose"])}  {fmt_sigma(state["sigma"])}')
 
+    trail = []                                             # estimated positions, for the coverage
     t0 = time.monotonic()
     period = 1.0 / cfg['rate']
     try:
@@ -322,18 +324,19 @@ def main():
             t = time.monotonic() - t0
             L, R = ctl.tick(t, state['pose'], state['sigma'])
             send(L, R)
+            trail.append(state['pose'][:2])
             out.writerow([f'{t:.3f}', *(f'{v:.4f}' for v in state['pose']), *(f'{v:.4f}' for v in state['sigma']),
                           f'{L:.3f}', f'{R:.3f}', ctl.state])
             while time.monotonic() < t_next:
                 rclpy.spin_once(node, timeout_sec=max(0.0, t_next - time.monotonic()))
         if ctl.done:
-            x, y, _ = state['pose']
-            gx, gy = path[-1]
             t_end = time.monotonic() - t0
-            say(f'== goal reached at t = {t_end:.1f} s: {fmt_pose(state["pose"])}  {fmt_sigma(state["sigma"])}')
-            say(f'   estimate {math.hypot(gx - x, gy - y) * 100:.1f} cm from the goal ({gx:.2f}, {gy:.2f}); '
-                f'{ctl.n_verify} turn check(s) ({ctl.n_verify_fused} with a tag), '
-                f'not driving {ctl.t_still:.1f} s of {t_end:.1f} s')
+            _, frac = planner.coverage(world, trail[::5])
+            say(f'== done at t = {t_end:.1f} s: {fmt_pose(state["pose"])}  {fmt_sigma(state["sigma"])}')
+            say(f'   coverage (from the estimate) {frac * 100:.1f} % of the arena '
+                f'(plan: max {planner.max_coverage(world) * 100:.1f} %); {ctl.n_verify} turn check(s) '
+                f'({ctl.n_verify_fused} with a tag), {ctl.n_boundary} virtual-wall stop(s), '
+                f'not driving {ctl.t_still:.1f} s')
             say(f'   log: {name}')
     except KeyboardInterrupt:
         say(f'== stopped (Ctrl-C) at waypoint {ctl.i}/{len(path) - 1}: {fmt_pose(state["pose"])}')

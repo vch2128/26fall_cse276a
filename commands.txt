@@ -50,3 +50,25 @@ gst-launch-1.0 -e qtiqmmfsrc camera=0 ! video/x-raw,format=NV12,width=1280,heigh
 
 gst-launch-1.0 -e qtiqmmfsrc camera=0 ! video/x-raw,format=NV12,width=1280,height=720,framerate=10/1 ! jpegenc ! multifilesink location=$HOME/ros2_ws/src/26fall_cse276a/robot_control/test/test_photos/m_$(date +%H%M%S)_%d.jpg max-files=1
 python3 ~/ros2_ws/src/26fall_cse276a/robot_control/test/test_yolo.py
+
+######## HW5 (roomba) ########
+# laptop, no robot needed (from mytest/)
+python3 landmark_nav/landmark_nav/planner.py          # plan.png: lanes + planned coverage
+python3 landmark_nav/landmark_nav/sim.py              # sim.png: simulated run (real localizer + control)
+
+# robot: rebuild after every change (also after editing map_hw5.yaml)
+cd ~/ros2_ws && colcon build --packages-select landmark_nav && source install/setup.bash
+# t1
+ros2 run robot_control motor_control
+
+# t2
+ros2 launch robot_vision_camera robot_vision_camera.launch.py
+
+# t3: restart before every run (the localizer starts at the map's start pose)
+ros2 launch landmark_nav hw5_launch.py
+
+# t4: put the robot at the start pose, then
+ros2 run landmark_nav control
+
+# after the run (laptop, from mytest/): trajectory + coverage plot
+python3 landmark_nav/landmark_nav/plot_run.py traj_log/hw5_MMDD_HHMMSS.csv

@@ -1,7 +1,7 @@
 """EKF for a unicycle robot with range-bearing measurements of KNOWN landmarks (AprilTags).
 
 State  x = [xr, yr, thr, l1x, l1y, l2x, l2y, ...]   (robot pose, then one (x, y) per tag)
-The tags are put in the state by the localizer from the map (map_hw4.yaml) with a small
+The tags are put in the state by the localizer from the map (map_hw5.yaml) with a small
 covariance, so the filter localizes the robot in the known map.
 
 Models (same as Peter Corke's Robotics Toolbox Unicycle / RangeBearingSensor,
@@ -13,7 +13,7 @@ without the toolbox):
                  r = sqrt((lx-cx)^2 + (ly-cy)^2),  b = atan2(ly-cy, lx-cx) - thr
 
 Tags are identified by the detector's id, so data association is known.
-No ROS imports, so it can be tested on a laptop (sim_hw4.py).
+No ROS imports, so it can be tested on a laptop (sim.py).
 """
 import math
 

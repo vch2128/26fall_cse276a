@@ -1,20 +1,11 @@
 #!/usr/bin/env python3
-"""Laptop simulator for HW4: runs the REAL localizer_node.py (+ ekf.py) and hw4_control.py
-(+ planner.py) against a simulated robot and camera, like sim_slam.py did for HW3. No ROS needed:
-rclpy / messages are small stubs and the clock is simulated.
+"""Laptop simulator for HW5: runs the REAL localizer_node.py (+ ekf.py) and control.py
+(+ planner.py) against a simulated robot and camera. No ROS needed: rclpy / messages are small
+stubs and the clock is simulated. The robot moves like the calibration tables say, with random
+per-run errors (TRUTH, guesses); the camera sees the tags of the map within its field of view.
 
-Simulated robot: it moves like your calibration tables say (DRIVE_TABLE / CCW_TABLE / CW_TABLE in
-robot_control/motion.py), but each run gets its own errors: drive distance scale, turn scales and
-a slight curve while driving straight. Simulated camera: fps, latency, field of view, range, tags
-only seen from the front, the box hides tags behind it, range / bearing noise. The numbers in TRUTH
-are GUESSES: replace them with what you measure.
-
-    python3 sim_hw4.py safe                       # one run, saves sim_hw4_safe.png
-    python3 sim_hw4.py rrt --seed 4
-    python3 sim_hw4.py both --runs 20             # statistics only
-    python3 sim_hw4.py safe --set realign_tol_deg=20         # hw4_control setting
-    python3 sim_hw4.py safe --loc meas_scale=2.0             # localizer parameter
-    python3 sim_hw4.py safe --truth fps=4 --truth latency=0.3
+    python3 sim.py                  # one run, saves sim.png
+    python3 sim.py --runs 10        # statistics only
 """
 import argparse
 import json
@@ -26,7 +17,7 @@ import types
 import numpy as np
 import yaml
 
-VERBOSE = False                                            # -v: print hw4_control's console output
+VERBOSE = False                                            # -v: print control's console output
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, '..', '..'))
@@ -45,7 +36,7 @@ TRUTH = {
     'sr_per_m': 0.02, 'sb': math.radians(1.0),
     'start_err_xy': 0.03, 'start_err_th': math.radians(3),
 }
-LOCALIZER = {                   # what hw4_launch.py gives the localizer
+LOCALIZER = {                   # what hw5_launch.py gives the localizer
     'sigma_th_per_rad': 0.15,
     'cam_offset': 0.08,
 }
@@ -140,7 +131,6 @@ def install_stubs(params, quiet=True):
 
 # ===================================================================== simulation
 def visible(world, tags, cam, th, T, rng):
-    import planner
     obs = []
     for lid, (tx, ty, facing) in tags.items():
         d = np.array([tx, ty]) - cam
@@ -153,16 +143,14 @@ def visible(world, tags, cam, th, T, rng):
         view = math.atan2(-d[1], -d[0]) - facing
         if abs(math.atan2(math.sin(view), math.cos(view))) > T['max_view']:
             continue
-        if any(planner.segment_enters(cam, np.array([tx, ty]), poly) for poly in world.obstacles):
-            continue
         sr, sb = T['sr_per_m'] * r, T['sb']
         obs.append({'id': lid, 'r': round(r + rng.normal(0, sr), 4), 'b': round(b + rng.normal(0, sb), 5),
                     'sr': round(sr, 4), 'sb': round(sb, 5)})
     return obs
 
 
-def run(mode, map_file, ctl_set, loc_set, T, seed, t_max=180.0):
-    import hw4_control
+def run(map_file, ctl_set, loc_set, T, seed, t_max=600.0):
+    import control
     import localizer_node
     import planner
     import robot_control.motion as mo
@@ -175,12 +163,12 @@ def run(mode, map_file, ctl_set, loc_set, T, seed, t_max=180.0):
     sys.modules['rclpy.node'].Node.declare_parameter = \
         lambda self, k, v: types.SimpleNamespace(value=params.get(k, v))
     loc = localizer_node.Localizer()
-    world, path, met = hw4_control.load_map(map_file, mode)
+    world, path = control.load_map(map_file)
     with open(map_file) as f:
         tags = {str(k): (float(v['x']), float(v['y']), math.radians(float(v.get('yaw_deg', 0.0))))
                 for k, v in (yaml.safe_load(f).get('landmarks') or {}).items()}
-    cfg = dict(hw4_control.DEFAULTS, **ctl_set)
-    ctl = hw4_control.PivotController(path, cfg, mo,
+    cfg = dict(control.DEFAULTS, **ctl_set)
+    ctl = control.PivotController(path, cfg, mo, world,
                                       say=(lambda m: print(f'[{Clock.t:6.2f}] {m}')) if VERBOSE else None)
     String = sys.modules['std_msgs.msg'].String
     F32 = sys.modules['std_msgs.msg'].Float32MultiArray
@@ -209,7 +197,7 @@ def run(mode, map_file, ctl_set, loc_set, T, seed, t_max=180.0):
         if Clock.t >= next_ctl - 1e-9:                     # 20 Hz: localizer predict, then controller
             next_ctl += ctl_dt
             loc.on_timer()
-            ctl.n_updates = loc.n_updates                  # = the landmark_updates topic (hw4_control 'verify')
+            ctl.n_updates = loc.n_updates                  # = the landmark_updates topic ('verify')
             pose, sigma = est()
             L, R = ctl.tick(Clock.t, pose, sigma)
             loc.on_cmd(F32(data=[L, R]))
@@ -242,41 +230,27 @@ def run(mode, map_file, ctl_set, loc_set, T, seed, t_max=180.0):
     arr = np.array([r[:10] for r in log], dtype=float)
     states = [r[12] for r in log]
     true_xy, est_xy = arr[:, 1:3], arr[:, 4:6]
-    pts = np.array(path)
-    cross = [min(planner.point_segment_dist(q, a, b) for a, b in zip(pts, pts[1:])) for q in true_xy]
-    moving = np.array([s in ('drive',) for s in states])
-    return {'log': arr, 'LR': np.array([r[10:12] for r in log], dtype=float), 'states': states,
-            'path': pts, 'world': world, 'tags': tags, 'time': Clock.t, 'reached': ctl.done,
-            'goal_err': float(np.linalg.norm(true_xy[-1] - pts[-1])),
-            'max_cross': float(max(cross)),
+    grid, frac = planner.coverage(world, true_xy[::5])
+    return {'log': arr, 'states': states, 'path': np.array(path), 'world': world, 'grid': grid,
+            'time': Clock.t, 'done': ctl.done, 'coverage': frac,
             'est_err': float(np.max(np.linalg.norm(true_xy - est_xy, axis=1))),
-            'gap': float(min(world.obstacle_clearance(q) for q in true_xy) - world.radius),
-            'not_driving_s': float((~moving).sum() * ctl_dt), 'updates': loc.n_updates}
+            'wall_gap': float(min(world.wall_dist(q) for q in true_xy) - world.radius),
+            'boundary': ctl.n_boundary, 'updates': loc.n_updates}
 
 
-def plot(res, mode, fn):
+def plot(res, fn):
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
     import planner
-    fig, axes = plt.subplots(1, 2, figsize=(13, 6), gridspec_kw={'width_ratios': [1.1, 1]})
-    ax = axes[0]
-    planner.draw_world(ax, res['world'], f'{mode}: planned vs simulated run')
+    fig, ax = plt.subplots(figsize=(6, 6.4))
+    planner.draw_map(ax, res['world'], res['grid'])
     log = res['log']
-    ax.plot(res['path'][:, 0], res['path'][:, 1], '--', color='gray', lw=1.5, label='planned path')
-    ax.plot(log[:, 1], log[:, 2], color='#1f6fb4', lw=2, label='true')
-    ax.plot(log[:, 4], log[:, 5], color='#d0521b', lw=1, label='estimated (localizer)')
-    ax.legend(loc='lower left', fontsize=8)
-    ax = axes[1]
-    t = log[:, 0]
-    ax.plot(t, res['LR'][:, 0], label='L command')
-    ax.plot(t, res['LR'][:, 1], label='R command')
-    ax.fill_between(t, 0, 1, where=np.array([s != 'drive' for s in res['states']]), color='gray', alpha=0.15,
-                    transform=ax.get_xaxis_transform(), label='not driving (turn / verify / start)')
-    ax.set_xlabel('t (s)')
-    ax.set_title(f'commands  ({res["time"]:.1f} s, goal error {res["goal_err"] * 100:.1f} cm)', fontsize=10)
-    ax.grid(alpha=0.3)
-    ax.legend(fontsize=8)
+    ax.plot(res['path'][:, 0], res['path'][:, 1], '--', color='gray', lw=1, label='planned lanes')
+    ax.plot(log[:, 1], log[:, 2], color='#1f6fb4', lw=1.5, label='true')
+    ax.plot(log[:, 4], log[:, 5], color='#d0521b', lw=0.8, label='estimated (localizer)')
+    ax.set_title(f'simulated run: {res["time"]:.0f} s, {res["coverage"] * 100:.1f} % covered', fontsize=10)
+    ax.legend(loc='upper center', bbox_to_anchor=(0.5, -0.09), ncol=3, fontsize=8, frameon=False)
     fig.tight_layout()
     fig.savefig(fn, dpi=130)
     plt.close(fig)
@@ -295,39 +269,28 @@ def kv(items):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('mode', choices=['safe', 'rrt', 'both'])
-    ap.add_argument('--map', default=os.path.join(HERE, '..', 'config', 'map_hw4.yaml'))
+    ap.add_argument('--map', default=os.path.join(HERE, '..', 'config', 'map_hw5.yaml'))
     ap.add_argument('--seed', type=int, default=0)
     ap.add_argument('--runs', type=int, default=1)
-    ap.add_argument('--set', action='append', help='hw4_control setting, e.g. realign_tol_deg=20')
+    ap.add_argument('--set', action='append', help='control setting, e.g. realign_tol_deg=20')
     ap.add_argument('--loc', action='append', help='localizer parameter, e.g. meas_scale=2.0')
     ap.add_argument('--truth', action='append', help='simulated world, e.g. fps=5')
-    ap.add_argument('-v', '--verbose', action='store_true', help="print hw4_control's console output")
+    ap.add_argument('-v', '--verbose', action='store_true', help="print control's console output")
     args = ap.parse_args()
     global VERBOSE
     VERBOSE = args.verbose
     install_stubs({})
     T = dict(TRUTH, **kv(args.truth))
     map_file = os.path.abspath(args.map)
-    keys = [('time', 1, 's'), ('goal_err', 100, 'cm'), ('max_cross', 100, 'cm'), ('est_err', 100, 'cm'),
-            ('gap', 100, 'cm'), ('not_driving_s', 1, 's'), ('updates', 1, '')]
-    for mode in (['safe', 'rrt'] if args.mode == 'both' else [args.mode]):
-        rs = [run(mode, map_file, kv(args.set), kv(args.loc), T, args.seed + i) for i in range(args.runs)]
-        if args.runs == 1:
-            r = rs[0]
-            print(f'{mode}: {"reached" if r["reached"] else "NOT reached"} in {r["time"]:.1f} s, goal error '
-                  f'{r["goal_err"] * 100:.1f} cm, max off-path {r["max_cross"] * 100:.1f} cm, max localizer '
-                  f'error {r["est_err"] * 100:.1f} cm, min body-box gap {r["gap"] * 100:.1f} cm, not driving '
-                  f'{r["not_driving_s"]:.1f} s, tag updates {r["updates"]}')
-            fn = os.path.join(os.getcwd(), f'sim_hw4_{mode}.png')
-            plot(r, mode, fn)
-            print(f'  saved {fn}')
-        else:
-            print(f'{mode}: reached {sum(r["reached"] for r in rs)}/{len(rs)}   (mean / worst)')
-            for k, scale, unit in keys:
-                a = np.array([r[k] for r in rs], dtype=float)
-                worst = a.min() if k == 'gap' else a.max()
-                print(f'  {k:14s} {a.mean() * scale:7.1f} / {worst * scale:7.1f} {unit}')
+    rs = [run(map_file, kv(args.set), kv(args.loc), T, args.seed + i) for i in range(args.runs)]
+    for r in rs:
+        print(f'{"done" if r["done"] else "NOT done"} in {r["time"]:.0f} s, coverage {r["coverage"] * 100:.1f} %, '
+              f'max localizer error {r["est_err"] * 100:.1f} cm, min body-wall gap {r["wall_gap"] * 100:.1f} cm, '
+              f'virtual-wall stops {r["boundary"]}, tag updates {r["updates"]}')
+    if args.runs == 1:
+        fn = os.path.join(os.getcwd(), 'sim.png')
+        plot(rs[0], fn)
+        print(f'saved {fn}')
 
 
 if __name__ == '__main__':

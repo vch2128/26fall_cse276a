@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """EKF localization in a KNOWN map: dead reckoning (motor commands only, no IMU) fused with
 AprilTag observations. The start pose and the tag positions come from map_file
-(config/map_hw4.yaml, world frame); the tags are put in the EKF state with a small covariance
+(config/map_hw5.yaml, world frame); the tags are put in the EKF state with a small covariance
 (landmark_sigma). Tags that are not in the map are ignored.
 
 Two kinds of camera frames are used:
-    still    taken after the robot has stood still for still_margin s (hw4_control's 'verify'
+    still    taken after the robot has stood still for still_margin s (control's 'verify'
              after a turn): the first fuse_frames frames of each tag are averaged into ONE update.
     moving   taken while the robot DRIVES straight: the tag is shifted by the distance driven since
              the photo (v * age, for frames younger than max_moving_age), then applied at once.
@@ -16,10 +16,10 @@ Subscribes:
     landmark_obs   (std_msgs/String JSON, from detector) -> EKF updates
 Publishes:
     robot_pose       (geometry_msgs/PoseWithCovarianceStamped, frame "map"), 20 Hz
-    landmark_updates (std_msgs/Int32): tag observations used so far, 20 Hz (hw4_control 'verify')
+    landmark_updates (std_msgs/Int32): tag observations used so far, 20 Hz (control 'verify')
 
-Run (hw4_launch.py does this):
-    ros2 run landmark_nav localizer --ros-args -p map_file:=<map_hw4.yaml>
+Run (hw5_launch.py does this):
+    ros2 run landmark_nav localizer --ros-args -p map_file:=<map_hw5.yaml>
 """
 import json
 import math
@@ -90,7 +90,7 @@ class Localizer(Node):
         self.ekf = LandmarkEKF(self.cam_offset)
         map_file = os.path.expanduser(p('map_file', '').value)
         if not map_file:
-            raise ValueError('localizer needs -p map_file:=<map_hw4.yaml> (hw4_launch.py sets it)')
+            raise ValueError('localizer needs -p map_file:=<map_hw5.yaml> (hw5_launch.py sets it)')
         self.load_map(map_file, p('start_sigma_xy', 0.03).value,
                       math.radians(p('start_sigma_th_deg', 3.0).value), p('landmark_sigma', 0.02).value)
 

@@ -18,7 +18,7 @@ setup(
     zip_safe=True,
     maintainer='root',
     maintainer_email='chl235@ucsd.edu',
-    description='AprilTag detection + EKF localization in a known map; HW4 path planning (Voronoi / RRT*) + control',
+    description='AprilTag detection + EKF localization in a known map; HW5 coverage (roomba) control',
     license='MIT',
     tests_require=['pytest'],
     entry_points={
@@ -26,7 +26,7 @@ setup(
             'detector = landmark_nav.detector_node:main',
             'localizer = landmark_nav.localizer_node:main',
             'planner = landmark_nav.planner:main',
-            'hw4_control = landmark_nav.hw4_control:main',
+            'control = landmark_nav.control:main',
         ],
     },
 )

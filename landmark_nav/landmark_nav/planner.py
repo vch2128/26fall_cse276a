@@ -11,7 +11,7 @@ between two lanes:
     └> -> -> -> -> ┐
          ...
 
-control.py drives these waypoints. Run this file on a laptop to see the plan and its coverage:
+control.py drives these way points. Run this file on a laptop to see the plan and its coverage:
     python3 landmark_nav/landmark_nav/planner.py            # saves plan.png
 No ROS imports.
 """

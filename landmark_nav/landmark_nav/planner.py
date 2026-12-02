@@ -29,7 +29,8 @@ class World:
         self.H = float(cfg['world']['height'])
         self.radius = float(cfg['robot']['radius'])
         self.margin = float(cfg['robot']['margin'])                       # allowed tracking error
-        self.R = self.radius + self.margin                                 # lanes stay this far from walls
+        self.clearance = float(cfg['robot'].get('clearance', self.radius))  # centre -> farthest body point
+        self.R = self.clearance + self.margin                               # lanes stay this far from walls
         s = cfg['start']
         self.start = np.array([float(s['x']), float(s['y'])])
         self.start_th = math.radians(float(s.get('theta_deg', 0.0)))

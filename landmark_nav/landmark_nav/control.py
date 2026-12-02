@@ -162,7 +162,7 @@ class PivotController:
     def _leaving(self, pose):
         """Virtual walls: the robot body (radius) touches a wall and the robot is heading out."""
         x, y, th = pose[:3]
-        r, W, H = self.world.radius, self.world.W, self.world.H
+        r, W, H = self.world.clearance, self.world.W, self.world.H
         c, s = math.cos(th), math.sin(th)
         return (x < r and c < 0) or (x > W - r and c > 0) or (y < r and s < 0) or (y > H - r and s > 0)
 

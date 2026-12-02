@@ -12,8 +12,9 @@ robot:
   radius: 0.08           # TODO: measured robot width / 2
   clearance: 0.15
   margin: 0.04           # e: allowed deviation from the lanes
+  wall_margin: 0.04      # allowed error toward a wall: lanes stay clearance + wall_margin from the walls
 
-start: {x: 0.19, y: 0.19, theta_deg: 0}    # = clearance + margin from both walls
+start: {x: 0.19, y: 0.19, theta_deg: 0}    # = clearance + wall_margin from both walls
 
 landmarks:
   # wall x = 0, facing +x

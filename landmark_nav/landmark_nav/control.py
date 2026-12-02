@@ -6,8 +6,10 @@
     control         robot_pose -> motor_commands                        (this file)
 
 Behaviours, subsumption style (a higher one overrides the ones below it):
-    1. stay inside   virtual walls: if the estimated robot body reaches a wall while driving out,
-                     stop and turn back toward the lane (the robot cannot sense real walls)
+    1. stay inside   virtual walls: if the estimated robot body comes within wall_buffer of a wall
+                     while driving out, stop and turn back toward the lane; if that turn is too
+                     small to make, turn to face away from the wall and back off until the robot is
+                     on the lane area again (the robot cannot sense real walls)
     2. relocalize    after every turn, stand still until a tag is fused ('verify'), then re-aim
     3. cover         drive the lanes: straight legs at DRIVE_CMD, timed turns in place at the ends,
                      a short re-aim turn if the heading drifts too far
@@ -40,6 +42,9 @@ DEFAULTS = {
     'realign_min_dist': 0.1,     # m ... and the waypoint is still this far
     'near': 0.03,                 # m waypoint reached (also when it is passed)
     'verify_max': 2.0,            # s after a turn: wait at most this long for a tag (then drive on)
+    'wall_buffer': 0.02,          # m: stop when the estimated body is this close to a wall. Must be
+                                  #   smaller than wall_margin (the lanes are wall_margin from the walls)
+    'backoff_max': 0.15,          # m: drive at most this far away from a wall when backing off
     'print_dist': 0.3,            # m between 'driving: ...' progress lines
 }
 
@@ -82,6 +87,13 @@ class PivotController:
         self.since_print = 0.0
         self.n_verify, self.n_verify_fused = 0, 0          # statistics for the final line
         self.t_still = 0.0                                 # s not driving (settle, spin, verify)
+        self.backoff = False                               # stay-inside: turning / driving away from a wall
+        self.backoff_from = None
+        wm = world.wall_margin
+        if not 0.0 <= cfg['wall_buffer'] < wm:              # stop line must lie between the lanes and the walls
+            buf = max(0.0, 0.5 * wm)
+            self.say(f'wall_buffer {cfg["wall_buffer"]:.3f} m is not below wall_margin {wm:.3f} m -> using {buf:.3f} m')
+            self.c = cfg = dict(cfg, wall_buffer=buf)
 
     # ---------------------------------------------------------------- helpers
     def _set(self, state, t):
@@ -154,17 +166,52 @@ class PivotController:
             if self.turns_in_row >= self.c['max_turns_in_row']:
                 self.say(f'  {self.turns_in_row} turns in a row -> driving with heading error '
                          f'{math.degrees(err):+.1f}deg')
+        if self._leaving(pose):                            # never drive on toward a wall
+            self._stay_inside(t, pose)
+            return
         if self.state != 'drive':
             self.since_print = 0.0
             self.t_motion = t
         self._set('drive', t)
 
     def _leaving(self, pose):
-        """Virtual walls: the robot body (radius) touches a wall and the robot is heading out."""
+        """Virtual walls: the estimated body (clearance) is within wall_buffer of a wall and the robot
+        is heading toward that wall."""
         x, y, th = pose[:3]
-        r, W, H = self.world.clearance, self.world.W, self.world.H
+        r, W, H = self.world.clearance + self.c['wall_buffer'], self.world.W, self.world.H
         c, s = math.cos(th), math.sin(th)
         return (x < r and c < 0) or (x > W - r and c > 0) or (y < r and s < 0) or (y > H - r and s > 0)
+
+    def _inward_err(self, pose):
+        """Heading error to the nearest point of the lane area (the box R from the walls)."""
+        w, p = self.world, np.asarray(pose[:2])
+        q = np.clip(p, [w.R, w.R], [w.W - w.R, w.H - w.R])
+        if np.linalg.norm(q - p) < 1e-6:
+            return 0.0
+        return wrap(math.atan2(q[1] - p[1], q[0] - p[0]) - pose[2])
+
+    def _back_inside(self, pose):
+        """Backing off is done: on the lane area again (1 cm slack), or backoff_max driven."""
+        p = np.asarray(pose[:2])
+        return (self.world.wall_dist(p) >= self.world.R - 0.01
+                or np.linalg.norm(p - self.backoff_from) >= self.c['backoff_max'])
+
+    def _stay_inside(self, t, pose):
+        """Behaviour 1: stop; turn toward the lane if that heading points away from the wall, else
+        (or if that turn is too small to make) face away from the wall and back off."""
+        self.turns_in_row = 0
+        self.n_boundary += 1
+        err = self._heading_err(pose)
+        after = (pose[0], pose[1], pose[2] + err)          # heading once turned toward the lane
+        if not self._leaving(after) and self._start_spin(t, err):
+            self.say(f'  boundary: {fmt_pose(pose)} at a virtual wall -> turn {math.degrees(err):+.1f}deg')
+            return
+        self.backoff, self.backoff_from = True, np.asarray(pose[:2], float)
+        err = self._inward_err(pose)
+        self.say(f'  boundary: {fmt_pose(pose)} at a virtual wall -> back off (turn {math.degrees(err):+.1f}deg)')
+        if not self._start_spin(t, err):                   # already facing away: just drive off
+            self.t_motion = t
+            self._set('backoff', t)
 
     def _drove(self, step):
         self.since_turn += step
@@ -179,10 +226,10 @@ class PivotController:
         if self.t_state is None:
             self.t_state = t
             self.t_last = t
-        if self.state != 'drive':
+        if self.state not in ('drive', 'backoff'):
             self.t_still += t - self.t_last
         self.t_last = t
-        if self.last_xy is not None and self.state == 'drive':
+        if self.last_xy is not None and self.state in ('drive', 'backoff'):
             step = float(np.linalg.norm(p - self.last_xy))
             self._drove(step)
             self.since_print += step
@@ -200,7 +247,19 @@ class PivotController:
             self._set('verify', t)
         elif self.state == 'verify':
             fused = self.n_updates > self.n_at_verify
-            if fused or t - self.t_state >= c['verify_max']:
+            if (fused or t - self.t_state >= c['verify_max']) and self.backoff:
+                if self._back_inside(pose):                # e.g. the tag fix moved the estimate inside
+                    self.backoff = False
+                    self._start_leg(t, pose)
+                elif abs(self._inward_err(pose)) > math.radians(45) and self._start_spin(t, self._inward_err(pose)):
+                    pass                                   # still facing the wall: turn away again
+                elif not self._leaving(pose):
+                    self.t_motion = t
+                    self._set('backoff', t)
+                else:                                      # cannot turn away now: stand, try again
+                    self.turns_in_row = 0
+                    self.n_at_verify, self.t_state = self.n_updates, t
+            elif fused or t - self.t_state >= c['verify_max']:
                 if fused:
                     self.n_verify_fused += 1
                     self.say(f'  verify: tag fused after {t - self.t_state:.1f} s, {fmt_pose(pose)}, '
@@ -209,6 +268,16 @@ class PivotController:
                     self.say(f'  verify: no tag in {c["verify_max"]:.1f} s -> heading from the turn table '
                              f'({fmt_sigma(sigma)})')
                 self._start_leg(t, pose)                   # re-checks the heading with the corrected estimate
+        elif self.state == 'backoff':
+            if self._leaving(pose):                        # heading back toward the wall: turn away first
+                self.turns_in_row = 0
+                if not self._start_spin(t, self._inward_err(pose)):
+                    self.n_at_verify = self.n_updates
+                    self._set('verify', t)                 # stand still (never drive toward the wall)
+            elif self._back_inside(pose):
+                self.backoff = False
+                self.say(f'  back off done: {fmt_pose(pose)}')
+                self._start_leg(t, pose)
         elif self.state == 'drive':
             i_before = self.i
             if not self._advance(p):
@@ -216,11 +285,7 @@ class PivotController:
             elif self.i != i_before:                       # lane end: turn if needed, else drive on
                 self._start_leg(t, pose)
             elif self._leaving(pose):                      # behaviour 1 (stay inside) overrides cover
-                self.turns_in_row = 0
-                self.n_boundary += 1
-                err = self._heading_err(pose)
-                if self._start_spin(t, err):
-                    self.say(f'  boundary: {fmt_pose(pose)} at a virtual wall -> turn {math.degrees(err):+.1f}deg')
+                self._stay_inside(t, pose)
             else:
                 err = self._heading_err(pose)
                 d = float(np.linalg.norm(self.path[self.i] - p))
@@ -228,7 +293,7 @@ class PivotController:
                         and self._start_spin(t, err)):
                     self.say(f'  realign turn {math.degrees(err):+.1f}deg ({d:.2f} m to go), {fmt_pose(pose)}')
 
-        if self.state == 'drive':
+        if self.state in ('drive', 'backoff'):
             k = self._ramp(t)
             return mo.DRIVE_CMD * k, mo.DRIVE_CMD * k
         if self.state == 'spin':

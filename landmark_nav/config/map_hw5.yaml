@@ -12,7 +12,7 @@ robot:
   radius: 0.08           # TODO: measured robot width / 2
   margin: 0.04           # e: allowed deviation from the lanes
 
-start: {x: 0.15, y: 0.15, theta_deg: 0}    # TODO: measure where the robot starts
+start: {x: 0.12, y: 0.12, theta_deg: 0}    # TODO: measure where the robot starts
 
 landmarks:
   # wall x = 0, facing +x

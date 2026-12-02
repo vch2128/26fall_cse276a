@@ -35,10 +35,10 @@ DEFAULTS = {
                                   #   are poorly modelled by the turn tables: they are extrapolated)
     'max_turns_in_row': 3,        # after this many turns without driving `turn_reset_dist` in between,
     'turn_reset_dist': 0.10,      #   drive anyway (stops back-and-forth turning if the turn tables are off)
-    'lookahead': 0.5,             # m: steer to the lane point this far ahead (keeps the robot on its lane)
-    'realign_tol_deg': 10.0,      # while driving: re-aim if the error grows past this ...
-    'realign_min_dist': 0.25,     # m ... and the waypoint is still this far
-    'near': 0.06,                 # m waypoint reached (also when it is passed)
+    'lookahead': 0.3,             # m: steer to the lane point this far ahead (keeps the robot on its lane)
+    'realign_tol_deg': 6.0,      # while driving: re-aim if the error grows past this ...
+    'realign_min_dist': 0.1,     # m ... and the waypoint is still this far
+    'near': 0.03,                 # m waypoint reached (also when it is passed)
     'verify_max': 2.0,            # s after a turn: wait at most this long for a tag (then drive on)
     'print_dist': 0.3,            # m between 'driving: ...' progress lines
 }

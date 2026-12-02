@@ -234,7 +234,7 @@ def run(map_file, ctl_set, loc_set, T, seed, t_max=600.0):
     return {'log': arr, 'states': states, 'path': np.array(path), 'world': world, 'grid': grid,
             'time': Clock.t, 'done': ctl.done, 'coverage': frac,
             'est_err': float(np.max(np.linalg.norm(true_xy - est_xy, axis=1))),
-            'wall_gap': float(min(world.wall_dist(q) for q in true_xy) - world.radius),
+            'wall_gap': float(min(world.wall_dist(q) for q in true_xy) - world.clearance),   # body edge -> wall
             'boundary': ctl.n_boundary, 'updates': loc.n_updates}
 
 

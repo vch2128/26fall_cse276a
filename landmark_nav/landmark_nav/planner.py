@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """HW5 coverage planner: back-and-forth ("lawnmower" / boustrophedon) lanes.
 
-The robot cleans a strip 2 * radius wide. The lanes run along x and stay R = radius + margin from
-the walls (the virtual boundary). They are at most 2 * (radius - margin) apart, so neighbouring
-strips overlap by 2 * margin: even if the robot is up to `margin` off its lane, no gap is left
-between two lanes:
+The robot cleans a strip 2 * radius wide. The lanes run along x and stay R = clearance + wall_margin
+from the walls (the virtual boundary; clearance = robot centre -> farthest point of its body). They
+are at most 2 * (radius - margin) apart, so neighbouring strips overlap by 2 * margin: even if the
+robot is up to `margin` off its lane, no gap is left between two lanes. Even if it is up to
+`wall_margin` off toward a wall, its body does not touch the wall:
 
     -> -> -> -> -> ┐
     ┌ <- <- <- <- <┘
@@ -28,9 +29,11 @@ class World:
         self.W = float(cfg['world']['width'])
         self.H = float(cfg['world']['height'])
         self.radius = float(cfg['robot']['radius'])
-        self.margin = float(cfg['robot']['margin'])                       # allowed tracking error
+        self.margin = float(cfg['robot']['margin'])                       # allowed tracking error (lane overlap)
         self.clearance = float(cfg['robot'].get('clearance', self.radius))  # centre -> farthest body point
-        self.R = self.clearance + self.margin                               # lanes stay this far from walls
+        # allowed error TOWARD a wall: the body keeps this much space from the walls (default: margin)
+        self.wall_margin = float(cfg['robot'].get('wall_margin', self.margin))
+        self.R = self.clearance + self.wall_margin                          # lanes stay this far from walls
         s = cfg['start']
         self.start = np.array([float(s['x']), float(s['y'])])
         self.start_th = math.radians(float(s.get('theta_deg', 0.0)))
@@ -129,6 +132,11 @@ def main():
     path = plan_coverage(world)
     grid, frac = coverage(world, path)
     lanes = (len(path) - 1) // 2
+    print(f'lanes stay {world.R * 100:.0f} cm from the walls (clearance {world.clearance * 100:.0f} + '
+          f'wall_margin {world.wall_margin * 100:.0f} cm)')
+    if world.wall_dist(world.start) < world.R - 0.005:
+        print(f'WARNING: the start pose is only {world.wall_dist(world.start) * 100:.0f} cm from a wall '
+              f'(lanes: {world.R * 100:.0f} cm); move start in the map')
     print(f'{lanes} lanes, {len(path) - 1} legs, {length(path):.1f} m; '
           f'coverage {frac * 100:.1f} % of the arena (max possible {max_coverage(world) * 100:.1f} %)')
 

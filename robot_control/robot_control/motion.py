@@ -12,7 +12,8 @@ DRIVE_CMD = 0.2           # wheel command for driving straight
 
 # Measured (meters, seconds) at DRIVE_CMD.
 # Between points: straight-line interpolation; outside: the line is extended.
-DRIVE_TABLE = [(0.1, 0.55), (1.0, 3.9)]
+#DRIVE_TABLE = [(0.1, 0.55), (1.0, 3.9)]
+DRIVE_TABLE = [(0.1, 0.55), (1.01, 3.9)]
 
 # ---- wheel gains (multiply BASE_TURN for each wheel / direction) ----
 L_fwd = 0.93
@@ -25,8 +26,11 @@ BASE_TURN = 0.35             # command for the timed turn
 
 # Measured (degrees, seconds) at BASE_TURN with the gains above.
 # Between points: straight-line interpolation; outside: the end segment is extended.
-CCW_TABLE = [(45, 0.6), (90, 0.95), (135, 1.4), (180, 1.8)]   # left turns
-CW_TABLE = [(45, 0.5), (90, 0.8), (135, 1.2), (180, 1.5)]    # right turns
+#CCW_TABLE = [(45, 0.6), (90, 0.95), (135, 1.4), (180, 1.8)]   # left turns
+#CW_TABLE = [(45, 0.5), (90, 0.8), (135, 1.2), (180, 1.5)]    # right turns
+
+CCW_TABLE = [(45, 0.5), (90, 0.85), (135, 1.2), (180, 1.55)]   # left turns exchange
+CW_TABLE = [(45, 0.5), (90, 0.75), (135, 1.1), (180, 1.4)]    # right turns exchange
 
 # NOTE: CW 90 and 135 sit on opposite sides of a straight line by ~0.07 s; re-measure.
 

@@ -71,7 +71,7 @@ class Localizer(Node):
         # process noise: std after 1 m / 1 rad of motion (variance grows linearly with motion)
         self.s_ds = p('sigma_ds_per_m', 0.03).value                      # 3 cm after 1 m driven
         self.s_th_turn = p('sigma_th_per_rad', 0.3).value                # ~17 deg after 1 rad turned
-        self.s_th_drive = p('sigma_th_per_m', 0.18).value                # ~10 deg heading drift after 1 m driven
+        self.s_th_drive = p('sigma_th_per_m', 0.09).value                # ~10 deg heading drift after 1 m driven
         # measurement handling
         self.min_sr = p('min_sigma_r', 0.03).value
         self.min_sb = p('min_sigma_b', math.radians(1.0)).value

@@ -35,7 +35,7 @@ DEFAULTS = {
     'start_wait': 1.0,            # s standing still at the start (first fix)
     'aim_tol_deg': 12.0,          # turn before a leg if the heading error is larger (smaller turns
                                   #   are poorly modelled by the turn tables: they are extrapolated)
-    'max_turns_in_row': 3,        # after this many turns without driving `turn_reset_dist` in between,
+    'max_turns_in_row': 5,        # after this many turns without driving `turn_reset_dist` in between,
     'turn_reset_dist': 0.10,      #   drive anyway (stops back-and-forth turning if the turn tables are off)
     'lookahead': 0.3,             # m: steer to the lane point this far ahead (keeps the robot on its lane)
     'realign_tol_deg': 6.0,      # while driving: re-aim if the error grows past this ...

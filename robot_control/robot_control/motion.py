@@ -29,8 +29,8 @@ BASE_TURN = 0.35             # command for the timed turn
 #CCW_TABLE = [(45, 0.6), (90, 0.95), (135, 1.4), (180, 1.8)]   # left turns
 #CW_TABLE = [(45, 0.5), (90, 0.8), (135, 1.2), (180, 1.5)]    # right turns
 
-CCW_TABLE = [(45, 0.5), (90, 0.85), (135, 1.2), (180, 1.55)]   # left turns exchange
-CW_TABLE = [(45, 0.5), (90, 0.75), (135, 1.1), (180, 1.4)]    # right turns exchange
+CCW_TABLE = [(30, 0.35), (45, 0.5), (90, 0.85), (135, 1.2), (180, 1.55)]   # left turns exchange
+CW_TABLE = [(30, 0.35), (45, 0.5), (90, 0.75), (135, 1.1), (180, 1.4)]    # right turns exchange
 
 # NOTE: CW 90 and 135 sit on opposite sides of a straight line by ~0.07 s; re-measure.
 

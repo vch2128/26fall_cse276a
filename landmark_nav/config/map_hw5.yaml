@@ -1,7 +1,7 @@
-# HW5 arena, 3 m x 3 m. Origin = corner of the x = 0 wall (tag8, big4, tag4)
-# and the y = 0 wall (tag9, big1, tag5). x runs along the y = 0 wall, y along the x = 0 wall.
+# HW5 arena, 3 m x 3 m, all tags 36h11. Origin = south-west corner:
+# x points east (along the south wall), y points north (along the west wall).
 # yaw_deg = the direction the tag faces (into the arena).
-tag_size: 0.173          # 36h11 tags: side of the black square
+tag_size: 0.173          # corner tags: side of the black square
 tag_family: 36h11
 
 world:
@@ -9,27 +9,27 @@ world:
   height: 3.0
 
 robot:
-  radius: 0.08           # TODO: measured robot width / 2
+  radius: 0.08           # robot width / 2
   clearance: 0.15
   margin: 0.04           # e: allowed deviation from the lanes
-  wall_margin: 0.1      # allowed error toward a wall: lanes stay clearance + wall_margin from the walls
+  wall_margin: 0.1       # allowed error toward a wall: lanes stay clearance + wall_margin from the walls
 
 start: {x: 0.25, y: 0.25, theta_deg: 0}    # = clearance + wall_margin from both walls
 
 landmarks:
-  # wall x = 0, facing +x
-  tag8: {x: 0.00, y: 0.60, yaw_deg: 0}
-  big4: {x: 0.00, y: 1.47, yaw_deg: 0, family: 41h12, id: 4, size: 0.103}
-  tag4: {x: 0.00, y: 2.36, yaw_deg: 0}
-  # wall y = 3, facing -y
-  tag3: {x: 0.80, y: 3.00, yaw_deg: -90}
-  big2: {x: 1.50, y: 3.00, yaw_deg: -90, family: 41h12, id: 2, size: 0.103}
-  tag1: {x: 2.10, y: 3.00, yaw_deg: -90}
-  # wall x = 3, facing -x
-  tag0: {x: 3.00, y: 0.95, yaw_deg: 180}
-  big3: {x: 3.00, y: 1.60, yaw_deg: 180, family: 41h12, id: 3, size: 0.103}
-  tag7: {x: 3.00, y: 2.40, yaw_deg: 180}
-  # wall y = 0, facing +y
-  tag9: {x: 0.61, y: 0.00, yaw_deg: 90}
-  big1: {x: 1.40, y: 0.00, yaw_deg: 90, family: 41h12, id: 1, size: 0.103}
-  tag5: {x: 2.22, y: 0.00, yaw_deg: 90}
+  # west wall x = 0, facing +x
+  tag8:  {x: 0.00, y: 0.74, yaw_deg: 0}
+  tag12: {x: 0.00, y: 1.51, yaw_deg: 0, size: 0.178}
+  tag4:  {x: 0.00, y: 2.27, yaw_deg: 0}
+  # north wall y = 3, facing -y
+  tag3:  {x: 0.62, y: 3.00, yaw_deg: -90}
+  tag13: {x: 1.30, y: 3.00, yaw_deg: -90, size: 0.178}
+  tag1:  {x: 2.38, y: 3.00, yaw_deg: -90}
+  # east wall x = 3, facing -x
+  tag0:  {x: 3.00, y: 0.57, yaw_deg: 180}
+  tag10: {x: 3.00, y: 1.37, yaw_deg: 180, size: 0.178}
+  tag7:  {x: 3.00, y: 2.38, yaw_deg: 180}
+  # south wall y = 0, facing +y
+  tag9:  {x: 0.49, y: 0.00, yaw_deg: 90}
+  tag11: {x: 1.50, y: 0.00, yaw_deg: 90, size: 0.178}
+  tag5:  {x: 2.43, y: 0.00, yaw_deg: 90}
